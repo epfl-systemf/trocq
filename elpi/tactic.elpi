@@ -84,23 +84,3 @@ solve InitialGoal NewGoals :- std.do! [
   std.assert-ok! (coq.unify-leq G2 G) "goal unification error",
   refine.no_check EFinalProof InitialGoal NewGoals
 ].
-
-pred translate-goal i:list prop, i:term, i:term, i:param-class, o:term, o:term.
-translate-goal DB Ty G C G' GR' :- DB => std.do! [
-  coq.reduction.lazy.norm Ty (sort S),
-  cstr.init,
-  T = asort S C,
-  logging.debug (coq.say "[translate-goal] will translate" G "at level" T),
-  term->aterm G AG,
-  % generate the associated goal G' and witness GR
-  param AG T G' GR,
-  logging.debug (coq.say "[translate-goal] after translation: goal" G' "with proof" GR),
-  % reduce the graph, so the variables all become ground in the terms
-  cstr.local-db DB,
-  (cstr.reduce-graph; trocq.error "Could not solve constraint Graph"),
-  logging.debug (coq.say "[translate-goal] Beta-reducing proof" GR),
-  %TODO make β-reduction directly in weaken predicate (Issue #63)
-  coq.reduction.lazy.bi-norm GR GR',
-  logging.debug (coq.say "[transalte-goal] After reductions: goal" {coq.term->string G'} "with proof" {coq.term->string GR'}),
-].
-
