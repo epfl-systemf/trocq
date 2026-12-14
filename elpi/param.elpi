@@ -141,7 +141,7 @@ param
 param (aapp [F|Xs] as T) B (app [F'|Xs'] as T') Witness :- !, std.do! [
   logging.debug (coq.say "[param] Rule app :" T "@" B),
   annot.typecheck F TF,
-  param F TF F' FR,
+  if (aterm.util.global F GR) (cstr.dep-gref GR TF F' FR) (param F TF F' FR),
   param.args TF B Xs Xs' XsR B0,
   % Skip beta-reduction because XsR is not fresh for FR
   util.mk-app FR XsR AppR,
