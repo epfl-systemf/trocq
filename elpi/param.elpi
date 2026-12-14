@@ -52,7 +52,7 @@ param Tm AT' Tm' Witness :- aterm.util.global Tm GR, !, std.do! [
   annot.typecheck Tm AT,
   annot.sub-type AT AT',
   cstr.dep-gref GR AT Tm' TRR,
-  weaken AT AT' {aterm->term Tm} Tm' TRR Witness,
+  weaken AT AT' TRR Witness,
   logging.debug (coq.say "[param] Out rule const :" Tm' "∵" Witness)
 ].
 
@@ -61,7 +61,7 @@ param X T2 X' Witness :- name X, !,
   logging.debug (coq.say "[param] Rule var :" X "@" T2),
   param.store X T1 X' XR, !,
   annot.sub-type T1 T2, !,
-  weaken T1 T2 {aterm->term X} X' XR Witness,
+  weaken T1 T2 XR Witness,
   logging.debug (coq.say "[param] Out rule var :" X' "∵" Witness).
 
 % TrocqSort
@@ -143,8 +143,9 @@ param (aapp [F|Xs] as T) B (app [F'|Xs'] as T') Witness :- !, std.do! [
   annot.typecheck F TF,
   param F TF F' FR,
   param.args TF B Xs Xs' XsR B0,
-  coq.mk-app FR XsR AppR,
-  weaken B0 B {aterm->term T} T' AppR Witness,
+  % Skip beta-reduction because XsR is not fresh for FR
+  util.mk-app FR XsR AppR,
+  weaken B0 B AppR Witness,
   logging.debug (coq.say "[param] Out rule app :" T' "∵" Witness)
 ].
 
@@ -165,49 +166,47 @@ param X T X' Witness :-
 % ==================================================================================================
 
 
-pred weakener i:aterm, i:aterm, o:term.
-weakener (asort _ C) (asort _ C') Weakener :- !,
-  trocq.data.forget C C' Weakener.
-weakener (aprod N A P) (aprod _ B Q) Weakener :- !,
-  %prune Weakener [],
-  @pi-decl _ _ t\
-  @pi-decl _ _ t'\
-  @pi-decl _ _ tr\
-  @param-pi-decl N A ax\ x'\ xr\ (
-    sigma X\ aterm->term ax X,
-    weakener B A WeakenerBA,
-    util.mk-app WeakenerBA [X,x',xr] (XRWeakened X x' xr),
-    util.mk-app tr [X,x',(XRWeakened X x' xr)] (TRWeakened t t' tr X x' xr),
-    weakener (P ax) (Q ax) WeakenerPQ,
-    util.mk-app WeakenerPQ [app [t, X],app [t', x'],TRWeakened t t' tr X x' xr] (WeakenerF t t' tr X x' xr)
-  ),
-  Weakener = (fun _ _ t\ fun _ _ t'\ fun _ (RelT_ t t') tr\ fun _ _ x\ fun _ _ x'\ fun _ (RelX_ x x') xr\
-    WeakenerF t t' tr x x' xr
+% {weakener.app TR X X' XR R} applies TR and runs beta-reduction only for variables that are fresh for TR to make sure that we remain in the pattern fragment
+pred weakener.app i:term, i:term, i:term, i:term, o:term.
+weakener.app TR X X' XR (app [TR, X, X', XR]) :- var TR, !.
+weakener.app (fun _ _ _ as TR) X X' XR (app [TR, X, X', XR]) :- not (name XR), !.
+weakener.app TR X X' XR R :- coq.mk-app TR [X, X', XR] R.
+
+pred weakener i:aterm, i:aterm, i:term, o:term.
+weakener A B TR TR :- A == B, !.
+weakener (asort _ C) (asort _ C') TR TR' :- !,
+  trocq.data.forget.applied C C' TR TR'.
+weakener (aprod N A P) (aprod _ B Q) TR TR' :- !,
+  pi ax x x' xr\ sigma XR TRX\ std.do! [
+    weakener B A xr XR,
+    weakener.app TR x x' XR TRX,
+    weakener (P ax) (Q ax) TRX (TRF x x' xr)
+  ],
+  TR' = (fun N TA_ x\ fun _ TA'_ x'\ fun _ (RelX_ x x') xr\
+    TRF x x' xr
   ).
-weakener (aapp [ (afun _ _ AF),AX1|AXs]) (aapp [(afun _ _ AF'),AX1'|AXs']) W :- !,
+weakener (aapp [ (afun _ _ AF),AX1|AXs]) (aapp [(afun _ _ AF'),AX1'|AXs']) TR TR' :- !,
   % We beta-reduce
-  weakener (aapp [(AF AX1) | AXs]) (aapp [(AF' AX1') | AXs']) W.
-weakener (aapp [X|_] as T) (aapp [_|_]) W :- !,
+  weakener (aapp [(AF AX1) | AXs]) (aapp [(AF' AX1') | AXs']) TR TR'.
+weakener (aapp [X|_] as T) (aapp [_|_]) TR TR' :- !,
   (name X ; X = aglobal _ ; X = apglobal _ _ ; trocq.error "[weakener] Input" T "is not a type"), !,
   % because sub-type T T', we have that eq AXs AXs', and as names and globals are not annotated, all annotations are the same
-  W = fun _ _ t\ fun _ _ t'\ fun _ _ tr\ tr.
-weakener X _ W :- (name X ; X = aglobal _ ; X = apglobal _ _ ), !,
+  TR' = TR.
+weakener X _ TR TR' :- (name X ; X = aglobal _ ; X = apglobal _ _ ), !,
   % names and globals are not annotated, so weakener is identity
-  W = fun _ _ t\ fun _ _ t'\ fun _ _ tr\ tr.
-weakener X _ _ :- !,
+  TR' = TR.
+weakener X _ _ _ :- !,
   trocq.error "[weakener] Cannot weaken" X.
 
 
-% weaken A A' t t' tr tr' is ⇓^A_A' {t} {t'} tr = tr'
-pred weaken i:aterm, i:aterm, i:term, i:term, i:term, o:term.
-weaken A B T T' TR TR' :- !,
-  logging.trace (coq.say "[weaken] Weakening from" A "to" B "term" T "~" T' "∵" TR),
-  prune W [], % Weakening does not depend on context
-  weakener A B W,
-  util.mk-app W [T,T',TR] TR'.
+% weaken A A' tr tr' is ⇓^A_A' tr = tr'
+pred weaken i:aterm, i:aterm, i:term, o:term.
+weaken A B TR TR' :- !,
+  logging.trace (coq.say "[weaken] Weakening from" A "to" B "∵" TR),
+  weakener A B TR TR'.
 
 pred translate-goal i:list prop, i:term, i:term, i:param-class, o:term, o:term.
-translate-goal DB Ty G C G' GR' :- DB => std.do! [
+translate-goal DB Ty G C G' GR :- DB => std.do! [
   coq.reduction.lazy.norm Ty (sort S),
   cstr.init,
   T = asort S C,
@@ -219,8 +218,4 @@ translate-goal DB Ty G C G' GR' :- DB => std.do! [
   % reduce the graph, so the variables all become ground in the terms
   cstr.local-db DB,
   (cstr.reduce-graph; trocq.error "Could not solve constraint Graph"),
-  logging.debug (coq.say "[translate-goal] Beta-reducing proof" GR),
-  %TODO make β-reduction directly in weaken predicate (Issue #63)
-  coq.reduction.lazy.bi-norm GR GR',
-  logging.debug (coq.say "[transalte-goal] After reductions: goal" {coq.term->string G'} "with proof" {coq.term->string GR'}),
 ].

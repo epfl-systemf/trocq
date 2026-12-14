@@ -126,6 +126,17 @@ namespace trocq.data {
     ),
     W = fun _ _ t\ fun _ _ t'\ fun _ _ tr\ WF t t' tr.
 
+  func forget.applied param-class, param-class, term -> term.
+  forget.applied (uvar as CA) (uvar as CB) TR TR' :- !,
+    declare_constraint (forget.applied CA CB TR TR') [CA,CB].
+  forget.applied (uvar as CA) (pc MB NB) TR TR' :- !,
+    declare_constraint (forget.applied CA (pc MB NB) TR TR') [CA].
+  forget.applied (pc MA NA) (uvar as CB) TR TR' :- !,
+    declare_constraint (forget.applied (pc MA NA) CB TR TR') [CB].
+  forget.applied CA CB TR TR' :- !,
+    forget.aux CA CB Ws,
+    std.fold Ws TR (w0\ wx\ wx'\ wx' = app [w0, _, _, wx]) TR'.
+
   % data.traslations.grefs is the list of grefs that Trocq knows how to translate
   func translations.grefs.extract (pred) -> gref.
   translations.grefs.extract (trocq.db.gref G _ _ _ _) G :- !.
