@@ -152,10 +152,9 @@ param (aapp [F|Xs] as T) B (app [F'|Xs'] as T') Witness :- !, std.do! [
 pred param.args i:aterm, o:aterm, i:list aterm, o:list term, o:list term, o:aterm.
 param.args B0 B [] [] [] B0 :- std.do! [
   annot.sub-type B0 B].
-param.args (aprod _ T Bk) B [X|Xs] [X'|Xs'] [X_T, X', XR|XRs] B0 :- !,
+param.args (aprod _ T Bk) B [X|Xs] [X'|Xs'] [_, _, XR|XRs] B0 :- !,
   param X T X' XR, !,
-  param.args (Bk X) B Xs Xs' XRs B0,
-  aterm->term X X_T.
+  param.args (Bk X) B Xs Xs' XRs B0.
 
 param.args FunTy AB L _ _ _ :-
   trocq.error "[param.args] unsupported combination:" FunTy "&" AB "&" L.
